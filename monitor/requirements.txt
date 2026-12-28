@@ -4,7 +4,7 @@ requests~=2.33
 diskcache~=5.6
 
 # Development
-black~=26.5
+ruff==0.17.8
 build~=1.5
 flit~=3.12
 pre-commit~=4.6

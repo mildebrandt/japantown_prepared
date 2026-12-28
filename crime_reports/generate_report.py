@@ -196,7 +196,13 @@ def get_table(
             ignore_index=True,
         )
 
-    return tabulate(_df, headers="keys", tablefmt="psql", maxcolwidths=[None, 10, 10, 10], showindex=False)
+    return tabulate(
+        _df,
+        headers="keys",
+        tablefmt="psql",
+        maxcolwidths=[None, 10, 10, 10],
+        showindex=False,
+    )
 
 
 def print_data(df, call_categories=None):
