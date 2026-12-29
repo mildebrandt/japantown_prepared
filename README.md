@@ -1,1 +1,1 @@
-Tools related to Japantown Prepared.
+This repo has moved to https://github.com/japantown-prepared/monitor 
