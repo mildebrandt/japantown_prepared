@@ -81,14 +81,14 @@ class baaqmd(DataSource):
         }
 
         # Some stations don't report aqiHigh
-        if "aqiHigh" not in station:
+        if not station.get("aqiHigh"):
             logger.debug(
-                f"Attribute 'aqiHigh' not found for station {station.get('stationName', '')}."
+                f"No 'aqiHigh' readings for station {station.get('stationName', '')}."
             )
             return aqi
 
         for aqiHigh in station["aqiHigh"]:
-            if aqiHigh["value"] < 0:
+            if aqiHigh.get("value") is None or aqiHigh["value"] < 0:
                 break
 
             aqi["type"] = aqiHigh["parameterName"]
@@ -113,55 +113,32 @@ class baaqmd(DataSource):
 
         stations = {}
         for zone in zones:
-            # Read yesterday's value and record the latest non-negative value.
-            if zone["name"] in yesterday_zones:
-                stations_in_zone = list_to_dict(
-                    yesterday_zones[zone["name"]]["Stations"], "stationId"
-                )
-
-                # Read from all stations if no stations are specified.
-                if "station_ids" not in zone:
-                    station_ids = stations_in_zone.keys()
-                else:
-                    station_ids = zone["station_ids"]
-
-                for station_id in station_ids:
-                    station = stations_in_zone[station_id]
-                    aqi = self.get_latest_value_for_station(station)
-                    aqi.update(
-                        {
-                            "name": station["stationName"],
-                            "zone": zone["name"],
-                        }
+            name = zone["name"]
+            previous = list_to_dict(
+                yesterday_zones.get(name, {}).get("Stations", []), "stationId"
+            )
+            current = list_to_dict(
+                today_zones.get(name, {}).get("Stations", []), "stationId"
+            )
+            station_ids = zone.get("station_ids", previous | current)
+            for station_id in station_ids:
+                # Today's readings can lag. Fall back to yesterday before
+                # reporting a station as offline.
+                station = current.get(station_id, {})
+                aqi = self.get_latest_value_for_station(station)
+                if aqi["value"] < 0:
+                    aqi = self.get_latest_value_for_station(
+                        previous.get(station_id, {})
                     )
 
-                    if aqi["value"] >= 0:
-                        stations[station_id] = aqi
+                if aqi["value"] < 0:
+                    aqi.update(status="Offline", value=None, station_id=station_id)
 
-            # Read today's value and update the latest non-negative value.
-            if zone["name"] in today_zones:
-                stations_in_zone = list_to_dict(
-                    today_zones[zone["name"]]["Stations"], "stationId"
+                details = station or previous.get(station_id, {})
+                aqi.update(
+                    name=details.get("stationName", f"Station {station_id}"), zone=name
                 )
-
-                # Read from all stations if no stations are specified.
-                if "station_ids" not in zone:
-                    station_ids = stations_in_zone.keys()
-                else:
-                    station_ids = zone["station_ids"]
-
-                for station_id in station_ids:
-                    station = stations_in_zone[station_id]
-                    aqi = self.get_latest_value_for_station(station)
-                    aqi.update(
-                        {
-                            "name": station["stationName"],
-                            "zone": zone["name"],
-                        }
-                    )
-
-                    if aqi["value"] >= 0:
-                        stations[station_id] = aqi
+                stations[station_id] = aqi
 
         return stations.values()
 
@@ -169,13 +146,17 @@ class baaqmd(DataSource):
         stations = self.get_latest_value_by_station()
 
         bad_air_stations = []
+        offline = []
         for station in stations:
-            if station["value"] >= self.alert_level:
+            if station["status"] == "Offline":
+                offline.append(station)
+            elif station["value"] >= self.alert_level:
                 bad_air_stations.append(station)
 
         alerts = []
         hash_strings = []
 
+        message = ""
         if bad_air_stations:
             message = "ALERT!! The following air quality readings are above threshold levels:\n"
 
@@ -190,7 +171,16 @@ class baaqmd(DataSource):
                 hash_strings.append(
                     f"{station['zone']}{station['name']}{station['status']}"
                 )
-        else:
+        if offline:
+            message += "The following air quality sensors are offline:\n"
+            for station in offline:
+                message += f"  {station['name']} (ID: {station['station_id']}, Zone: {station['zone']})\n"
+                alerts.append(station)
+                hash_strings.append(
+                    f"offline:{station['zone']}:{station['station_id']}"
+                )
+
+        if not alerts:
             message = "Air levels normal."
             hash_strings.append("normal")
 

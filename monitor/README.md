@@ -87,6 +87,17 @@ If neither `watershed` nor `station_ids` are provided, then all stations are mon
 
 The `zones` are manitory along with the `name` attribute of the zone. The `station_ids` are optional. If no station IDs are provided, all stations within that zone will be monitored.
 
+## Offline sensors
+
+The monitor lists offline sensors separately from readings above the alert threshold.
+A water gauge is offline when its timestamp is missing or more than 24 hours old.
+An air station is offline when neither today's nor yesterday's data contains a valid AQI reading.
+The monitor also reports explicitly configured station IDs missing from the feed.
+Without a configured ID, a station must appear in the data to be checked.
+
+Changes to the set of offline sensors trigger the usual notification process.
+An unchanged outage alone does not trigger another email.
+
 ## Adding new data sources
 Each data source has its own file in the `data_sources` directory. In that file is a class which extends from the `DataSource` class. The name of the class is used to load the configuration from the `config.yaml` file. For example, in the `water_levels_valleywater.py` file, there's a class called `valleywater`. In the `config.yaml`, there's a corresponding attribute named `valleywater`. All the attributes under that will be available as instance variables. It's up to each class to implement the `get_status()` method and return the following structure:
 ```
